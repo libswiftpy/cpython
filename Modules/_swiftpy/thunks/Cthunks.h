@@ -7,7 +7,7 @@
 #define SWIFTPY_THUNKS_H
 
 /// How many bindings can be registered: one C entry point each.
-#define SWIFTPY_THUNK_COUNT 4096
+#define SWIFTPY_THUNK_COUNT 8192
 
 /// The C function CPython calls for binding `slot`, as a `PyCFunction`. Each
 /// one forwards to swiftpy_dispatch with its own slot, which is how a Swift
