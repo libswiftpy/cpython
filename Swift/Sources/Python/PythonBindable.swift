@@ -28,6 +28,11 @@ public struct PythonBindingCache {
 @MainActor
 public extension PythonBindable {
     func toPython() throws(PythonError) -> PyObject {
+        // Main may have run Python since another thread freed the cached
+        // object, without sleeping in between.
+        if _pythonCache.reference != nil {
+            PyRelease.drainBound()
+        }
         if let cached = _pythonCache.reference {
             return PyObject(retaining: cached)
         }
@@ -105,20 +110,13 @@ public extension PyType {
 /// Lets go of the Swift object a Python instance was keeping alive, and clears
 /// the way back before it does.
 ///
-/// A main-actor object dies on main. When the Python side went on the Python
-/// thread, main takes care of this as it wakes, before any of its own code
-/// could reach the stale cache.
+/// When the Python side went on another thread, main does this as it wakes or
+/// before it reuses a cache, whichever comes first: it may run Python, and so
+/// free objects elsewhere, without sleeping.
 private func releaseBoundObject(_ userdata: UnsafeMutableRawPointer?) {
     guard let raw = userdata,
           let stored = raw.load(as: UnsafeMutableRawPointer?.self) else {
         return
     }
-    let crossing = GILBound(stored.assumingMemoryBound(to: UInt8.self))
-    PyRelease.onMain {
-        guard let pointer = crossing.pointer else { return }
-        let object = Unmanaged<AnyObject>.fromOpaque(pointer).takeRetainedValue()
-        if let bindable = object as? any PythonBindable {
-            bindable._pythonCache.reference = nil
-        }
-    }
+    PyRelease.release(bound: stored.assumingMemoryBound(to: UInt8.self))
 }

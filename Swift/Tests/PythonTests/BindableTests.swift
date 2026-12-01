@@ -25,6 +25,12 @@ final class Thing: PythonBindable {
     }
 }
 
+/// Swift's reference to a `Thing`, which `rebound_module.kept()` hands back.
+@MainActor
+private enum Kept {
+    static var thing: Thing?
+}
+
 /// Binds `__new__` the way the `@Scriptable` macro does.
 @MainActor
 final class Counted: PythonBindable {
@@ -79,6 +85,39 @@ struct BindableTests {
         #expect(livingThings == before + 1)
 
         try PyRuntime.run("del held")
+        #expect(livingThings == before)
+    }
+
+    /// Main runs Python, which drops a bound object's Python half on another
+    /// thread, then asks for the object again before main sleeps: it has to
+    /// get a new Python object, not the freed one.
+    @Test func droppedOnAnotherThreadThenReturnedOnMain() throws {
+        let module = try #require(cpy.newmodule("rebound_module"))
+        module.def("kept() -> Thing") { _, _ in
+            PyAPI.return { Kept.thing }
+        }
+        let before = livingThings
+        do {
+            let thing = Thing(number: 21)
+            Kept.thing = thing
+            cpy.main.dropped = try thing.toPython()
+        }
+
+        try PyRuntime.run("""
+        import rebound_module, threading
+        def drop():
+            global dropped
+            del dropped
+        dropping = threading.Thread(target=drop)
+        dropping.start()
+        dropping.join()
+        again = rebound_module.kept()
+        doubled = again.doubled()
+        """)
+        #expect(try PyRuntime.evaluate("doubled") == "42")
+
+        try PyRuntime.run("del again")
+        Kept.thing = nil
         #expect(livingThings == before)
     }
 

@@ -45,14 +45,14 @@ enum GIL {
         // Before anything else runs on main, so what died while it slept is
         // gone by the time main-actor code looks.
         PyRelease.drain()
-        MainActor.assumeIsolated { PyRelease.runMainWork() }
+        MainActor.assumeIsolated { PyRelease.drainBound() }
     }
 }
 
 /// Work that needs the GIL, or the main actor, from a thread that has neither.
 enum PyRelease {
     private static let pending = Mutex<[GILBound<CPython.PyObject>]>([])
-    private static let mainWork = Mutex<[@Sendable @MainActor () -> Void]>([])
+    private static let bound = Mutex<[GILBound<UInt8>]>([])
 
     /// Drops a reference later, from a thread holding the GIL.
     static func `defer`(_ reference: PyRef) {
@@ -70,26 +70,36 @@ enum PyRelease {
         }
     }
 
-    /// Runs `work` on the main actor before any other main-actor code, or
-    /// inline when this already is main.
-    static func onMain(_ work: @Sendable @MainActor @escaping () -> Void) {
+    /// Lets go of a bound Swift object, which dies on main: at once on main,
+    /// otherwise as main wakes or reuses a cached Python object.
+    static func release(bound object: UnsafeMutablePointer<UInt8>) {
+        let crossing = GILBound(object)
         if Thread.isMainThread {
-            MainActor.assumeIsolated(work)
+            MainActor.assumeIsolated { release(crossing) }
             return
         }
-        mainWork.withLock { $0.append(work) }
+        bound.withLock { $0.append(crossing) }
         // Wakes the loop, in case nothing else would.
         CFRunLoopWakeUp(CFRunLoopGetMain())
     }
 
     @MainActor
-    static func runMainWork() {
-        let batch = mainWork.withLock { work -> [@Sendable @MainActor () -> Void] in
-            defer { work.removeAll() }
-            return work
+    static func drainBound() {
+        let batch = bound.withLock { pending -> [GILBound<UInt8>] in
+            defer { pending.removeAll() }
+            return pending
         }
-        for work in batch {
-            work()
+        for object in batch {
+            release(object)
+        }
+    }
+
+    @MainActor
+    private static func release(_ crossing: GILBound<UInt8>) {
+        guard let pointer = crossing.pointer else { return }
+        let object = Unmanaged<AnyObject>.fromOpaque(pointer).takeRetainedValue()
+        if let bindable = object as? any PythonBindable {
+            bindable._pythonCache.reference = nil
         }
     }
 }
