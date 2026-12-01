@@ -107,12 +107,8 @@ public extension PyType {
     }
 }
 
-/// Lets go of the Swift object a Python instance was keeping alive, and clears
-/// the way back before it does.
-///
-/// When the Python side went on another thread, main does this as it wakes or
-/// before it reuses a cache, whichever comes first: it may run Python, and so
-/// free objects elsewhere, without sleeping.
+/// Lets go of the Swift object a Python instance kept alive. Off main, main does it
+/// as it wakes or before it reuses a cache: it may run Python without sleeping.
 private func releaseBoundObject(_ userdata: UnsafeMutableRawPointer?) {
     guard let raw = userdata,
           let stored = raw.load(as: UnsafeMutableRawPointer?.self) else {

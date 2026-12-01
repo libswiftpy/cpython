@@ -88,9 +88,8 @@ struct BindableTests {
         #expect(livingThings == before)
     }
 
-    /// Main runs Python, which drops a bound object's Python half on another
-    /// thread, then asks for the object again before main sleeps: it has to
-    /// get a new Python object, not the freed one.
+    /// Dropped on another thread while main runs Python, then asked for again:
+    /// a new Python object, not the freed one.
     @Test func droppedOnAnotherThreadThenReturnedOnMain() throws {
         let module = try #require(cpy.newmodule("rebound_module"))
         module.def("kept() -> Thing") { _, _ in
