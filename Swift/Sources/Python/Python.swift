@@ -95,6 +95,23 @@ public enum PyRuntime {
         // os.environ still carries this one to zoneinfo.
         setenv("PYTHONTZPATH", "/usr/share/zoneinfo", 1)
 
+        #if DEBUG
+        // The isolated config ignores PYTHONMALLOC. The compile-time flag is for
+        // installed builds, which get no launch environment (pyprompt/PyPrompt#252).
+        #if SWIFTPY_PYTHONMALLOC_DEBUG
+        let debugAllocator = true
+        #else
+        let debugAllocator = ProcessInfo.processInfo.environment["SWIFTPY_PYTHONMALLOC"] == "malloc_debug"
+        #endif
+        if debugAllocator {
+            var preconfiguration = PyPreConfig()
+            PyPreConfig_InitIsolatedConfig(&preconfiguration)
+            preconfiguration.allocator = Int32(PYMEM_ALLOCATOR_MALLOC_DEBUG.rawValue)
+            // Py_InitializeFromConfig keeps an existing preconfiguration.
+            try check(Py_PreInitialize(&preconfiguration))
+        }
+        #endif
+
         var configuration = PyConfig()
         PyConfig_InitIsolatedConfig(&configuration)
         defer { PyConfig_Clear(&configuration) }
