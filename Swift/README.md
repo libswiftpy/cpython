@@ -13,7 +13,7 @@ CPython *is* the Swift package; everything it adds lives here in `Swift/`.
 | `../Package.swift` | Package manifest: target paths, link flags |
 | `Swift/build-xcframework.sh` | Builds libpython for every Apple SDK, packs `PythonCore.xcframework` and makes `Swift/Headers` |
 | `Swift/stage.sh` | Refreshes the parts of `Lib` the package ships, all committed |
-| `Swift/build.sh`, `build-ios.sh`, `build-visionos.sh` | CPython's own builds, which `build-xcframework.sh` runs |
+| `Swift/build.sh`, `build-ios.sh`, `build-visionos.sh`, `build-tvos.sh` | CPython's own builds, which `build-xcframework.sh` runs |
 | `Swift/Headers/python` | CPython's headers, with a `pyconfig.h` that picks the SDK's |
 | `Swift/Sources/stdlib/modules.txt` | The rest of the pure-Python stdlib to ship, with what each group costs |
 | `Swift/Sources/encodings`, `Swift/Sources/_apple_support` | What the interpreter imports while starting |
@@ -159,7 +159,7 @@ binary target at the folder next to it: `.binaryTarget(name: "PythonCore", path:
 
 ## Platforms
 
-macOS, iOS, visionOS and their simulators, arm64 only, so build for an
+macOS, iOS, visionOS, tvOS and their simulators, arm64 only, so build for an
 Apple-silicon simulator. Each is built out of tree, in `cross-build/<triple>`, as
 an iOS build refuses a source tree that already holds one. `configure` refuses a
 non-framework iOS build ("iOS builds must use --enable-framework"), but the
