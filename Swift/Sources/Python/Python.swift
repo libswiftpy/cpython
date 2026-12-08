@@ -24,6 +24,7 @@ internal import select
 internal import _socket
 #if os(macOS)
 internal import _posixsubprocess
+internal import _scproxy
 #endif
 
 /// PythonModules' module type, for `initialize(modules:)`, without re-exporting the rest of it.
@@ -50,7 +51,7 @@ public enum PyRuntime {
             .sqlite3, .unicodedata, .pyexpat, .select, .socket,
         ]
         #if os(macOS)
-        modules.append(.posixSubprocess)
+        modules += [.posixSubprocess, .scproxy]
         #endif
         return modules
     }

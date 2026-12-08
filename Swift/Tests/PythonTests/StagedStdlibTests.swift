@@ -12,7 +12,8 @@ import Testing
         gettext locale base64 struct csv pickle tarfile gzip plistlib configparser ipaddress mimetypes shlex
         graphlib colorsys hashlib hmac secrets uuid argparse threading queue urllib.parse html
         html.parser tomllib zoneinfo zipfile sqlite3 xml.etree.ElementTree xml.dom.minidom unittest logging
-        concurrent.futures array cmath unicodedata pyexpat binascii'''.split()
+        concurrent.futures array cmath unicodedata pyexpat binascii http.client http.server http.cookiejar
+        http.cookies email email.parser email.policy email.mime.multipart quopri socketserver stringprep urllib.request'''.split()
         failed = []
         for n in names:
             try: importlib.import_module(n)
@@ -41,6 +42,8 @@ import Testing
         assert ET.fromstring('<a><b>1</b></a>').find('b').text == '1'
         assert 'hello'.encode('utf-16').decode('utf-16') == 'hello'
         assert 'ö'.encode('cp1252') == b'\\xf6'
+        # socket's host names go through it, gethostbyaddr's every time.
+        assert 'bücher.example'.encode('idna') == b'xn--bcher-kva.example'
         assert statistics.mean([1, 2, 3]) == 2 and decimal.Decimal('0.1') + decimal.Decimal('0.2') == decimal.Decimal('0.3')
         assert timeit.timeit('1+1', number=10) >= 0
         import zoneinfo; zoneinfo.ZoneInfo('Europe/Budapest')
@@ -48,6 +51,70 @@ import Testing
         assert json.__spec__.origin.endswith('stdlib.zip/json/__init__.pyc'), json.__spec__.origin
         assert 'Serialize' in json.dumps.__doc__ and str(__import__('inspect').signature(json.dumps)).startswith('(obj, *,')
         assert not failed, failed
+        """)
+    }
+
+    // A real socket on loopback, the server on a thread of its own: blocking
+    // socket calls let go of the GIL, so the two take turns.
+    @Test func fetchesFromALocalServer() throws {
+        try PyRuntime.initialize()
+        try PyRuntime.run("""
+        import http.client, http.server, threading, urllib.request
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                self._reply(f'got {self.path}'.encode())
+            def do_POST(self):
+                self._reply(self.rfile.read(int(self.headers['Content-Length'])).upper())
+            def _reply(self, body):
+                self.send_response(200)
+                self.send_header('Content-Type', 'text/plain; charset=utf-8')
+                self.send_header('Content-Length', str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            def log_message(self, *args): pass
+
+        server = http.server.HTTPServer(('127.0.0.1', 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, kwargs={'poll_interval': 0.05})
+        thread.start()
+        try:
+            url = f'http://127.0.0.1:{server.server_port}'
+            # No proxy: one set on the Mac would get the loopback request.
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(f'{url}/hello?x=1', timeout=10) as response:
+                assert response.status == 200
+                assert response.headers.get_content_charset() == 'utf-8'
+                assert response.read() == b'got /hello?x=1'
+
+            connection = http.client.HTTPConnection('127.0.0.1', server.server_port, timeout=10)
+            connection.request('POST', '/echo', body=b'shout')
+            response = connection.getresponse()
+            assert (response.status, response.read()) == (200, b'SHOUT')
+            connection.close()
+
+            assert isinstance(urllib.request.getproxies(), dict)
+        finally:
+            server.shutdown()
+            server.server_close()
+            thread.join(10)
+        assert not thread.is_alive()
+        """)
+    }
+
+    @Test func parsesAndWritesEmail() throws {
+        try PyRuntime.initialize()
+        try PyRuntime.run("""
+        import email, email.policy
+        from email.message import EmailMessage
+        message = EmailMessage()
+        message['Subject'] = 'Grüße'
+        message['To'] = 'Ada <ada@example.com>'
+        message.set_content('héllo wörld\\n', cte='quoted-printable')
+        parsed = email.message_from_bytes(message.as_bytes(), policy=email.policy.default)
+        assert parsed['Subject'] == 'Grüße'
+        assert parsed['To'].addresses[0].username == 'ada'
+        assert parsed['Content-Transfer-Encoding'] == 'quoted-printable'
+        assert parsed.get_content() == 'héllo wörld\\n'
         """)
     }
 

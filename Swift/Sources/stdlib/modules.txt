@@ -29,7 +29,7 @@ typing cProfile pstats numbers fractions profiling json re pathlib
 -profiling/sampling
 -json/tool.py
 
-# --- Optional from here on: 2.3 MB in all. ---
+# --- Optional from here on: 4 MB in all. ---
 
 # text and numbers, 480 KB: decimal is 230 KB of that (_pydecimal; there is
 # no _decimal) and statistics needs it.
@@ -43,14 +43,14 @@ shutil glob fnmatch tempfile calendar gettext locale zoneinfo sysconfig
 
 # formats, 1.3 MB -- xml is 340 KB, zipfile 110, html 110: base64 and zipfile
 # need binascii and struct, csv needs _csv, plistlib and xml need pyexpat,
-# gzip the compression package. urllib keeps only its parsing half (requests
-# are a Swift binding); compression only gzip and zlib.
+# gzip the compression package. urllib's request half is in the http group
+# below; compression only gzip and zlib.
 base64 struct csv pickle _compat_pickle tarfile gzip plistlib
 configparser ipaddress mimetypes shlex graphlib colorsys _strptime _markupbase
 zipfile compression urllib html tomllib xml sqlite3
 -zipfile/__main__.py
 -compression/bz2.py -compression/lzma.py -compression/zstd
--urllib/request.py -urllib/response.py -urllib/robotparser.py -urllib/error.py
+-urllib/robotparser.py
 -tomllib/mypy.ini
 
 # secrets, 70 KB: hashlib is complete with the _md5/_sha1/_sha3/_blake2
@@ -73,3 +73,11 @@ threading _threading_local queue logging concurrent
 # sleep, gather, tasks and sync primitives are the stdlib's.
 asyncio socket selectors subprocess
 -asyncio/windows_events.py -asyncio/windows_utils.py -asyncio/__main__.py -asyncio/tools.py
+
+# http, 760 KB with urllib's request half, email 400 of it: http.client and
+# urllib.request over the socket above, plain http:// until there is an ssl;
+# email parses their headers, with quopri; socketserver backs http.server.
+# On macOS urllib.request reads the system's proxies through _scproxy.
+# stringprep is for the idna codec, which socket's gethostbyaddr and
+# non-ASCII host names go through.
+http email quopri socketserver stringprep

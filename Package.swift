@@ -93,7 +93,8 @@ let package = Package(
             name: "Python",
             dependencies: ["CPython", "Cthunks", "PythonModules", "encodings", "_apple_support", "stdlib", "zlibmodule", "math", "_random", "_sha2", "_lsprof",
                            "_struct", "binascii", "_csv", "array", "cmathmodule", "_md5", "_sha1", "_sha3", "_blake2", "_sqlite3", "unicodedata", "pyexpat",
-                           "select", "_socket", .target(name: "_posixsubprocess", condition: .when(platforms: [.macOS]))],
+                           "select", "_socket", .target(name: "_posixsubprocess", condition: .when(platforms: [.macOS])),
+                           .target(name: "_scproxy", condition: .when(platforms: [.macOS]))],
             path: "Swift/Sources/Python"
         ),
 
@@ -398,6 +399,23 @@ let package = Package(
             name: "_posixsubprocess",
             dependencies: ["PythonModules", "Cposixsubprocess"],
             path: "Swift/Sources/_posixsubprocess"
+        ),
+
+        // urllib.request imports _scproxy at load on macOS, for the system's
+        // proxies. Limited API, so not built as core like the others.
+        .target(
+            name: "Cscproxy",
+            dependencies: ["CPython"],
+            path: "Modules",
+            sources: ["_swiftpy/_scproxy/shim.c"],
+            publicHeadersPath: "_swiftpy/_scproxy",
+            cSettings: [.headerSearchPath("../Swift/Headers/python")],
+            linkerSettings: [.linkedFramework("SystemConfiguration", .when(platforms: [.macOS]))]
+        ),
+        .target(
+            name: "_scproxy",
+            dependencies: ["PythonModules", "Cscproxy"],
+            path: "Swift/Sources/_scproxy"
         ),
 
         .executableTarget(name: "pyrun", dependencies: ["Python"], path: "Swift/Sources/pyrun"),
