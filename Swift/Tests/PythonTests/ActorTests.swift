@@ -127,6 +127,47 @@ struct ActorTests {
         }
     }
 
+    @Test func severalThreadsWaitForSwiftWorkAtOnce() async throws {
+        let module = try #require(py.newmodule("actor_waiting_threads"))
+        Probe.calls.withLock { $0 = 0 }
+        module.def("next()") { _, _ in
+            PyAPI.return {
+                let call = Probe.calls.withLock { $0 += 1; return $0 }
+                return try PyWait.result { complete in
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        complete(.success(try? call.toPython()))
+                    }
+                }
+            }
+        }
+
+        let code = try compile("""
+        import actor_waiting_threads, threading, time
+        results, errors = [], []
+        def call():
+            try:
+                results.append(actor_waiting_threads.next())
+            except Exception as error:
+                errors.append(repr(error))
+        threads = [threading.Thread(target=call) for _ in range(4)]
+        started = time.monotonic()
+        for thread in threads: thread.start()
+        for thread in threads: thread.join()
+        seconds = time.monotonic() - started
+        values = repr(sorted(results))
+        errors = repr(errors)
+        """)
+        let namespace = try PyRuntime.namespace()
+        try await PyRuntime.execute(code, globals: namespace)
+        let values: String? = namespace["values"]
+        let errors: String? = namespace["errors"]
+        let seconds: Double = try #require(namespace["seconds"])
+        #expect(values == "[1, 2, 3, 4]")
+        #expect(errors == "[]")
+        // Four 0.2 s waits in turn would take 0.8 s.
+        #expect(seconds < 0.6, "took \(seconds) s")
+    }
+
     @Test func aBindingCarriesTheHostContext() async throws {
         let module = try #require(py.newmodule("actor_context"))
         Probe.seen.withLock { $0.removeAll() }
@@ -213,6 +254,7 @@ private enum Probe {
     static let seen = Mutex<[String]>([])
     static let tracedFrom = Mutex<Set<Bool>>([])
     static let held = Mutex<PyObject?>(nil)
+    static let calls = Mutex(0)
 
     nonisolated static func noteCaller() {
         calledFrom.withLock { $0.append(Thread.isMainThread) }

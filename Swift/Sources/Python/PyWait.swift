@@ -17,11 +17,11 @@ public enum PyWait {
     public static func result(
         of start: (@escaping @Sendable @MainActor (Result<PyObject?, PythonError>) -> Void) -> Void
     ) throws(PythonError) -> PyObject {
-        guard Bindings.calledFromPythonThread else {
+        guard Bindings.calledFromPythonThread, let caller = Bindings.callerThreadState else {
             throw .RuntimeError("cannot wait on the main thread; call this from a cell")
         }
         let pending = Pending()
-        current.withLock { $0 = pending }
+        waiting.withLock { $0[Int(bitPattern: caller)] = pending }
         start { outcome in
             pending.outcome = outcome
             pending.done.signal()
@@ -33,8 +33,9 @@ public enum PyWait {
     /// dispatcher recognizes.
     static let sentinel = PyObject(consuming: PyDict_New())
 
-    /// One at a time: the waiting thread takes it before it parks.
-    private static let current = Mutex<Pending?>(nil)
+    /// By the caller's thread state: several threads can wait at once, and
+    /// another may call in before the first takes its own.
+    private static let waiting = Mutex<[Int: Pending]>([:])
 
     private final class Pending: @unchecked Sendable {
         let done = DispatchSemaphore(value: 0)
@@ -44,10 +45,8 @@ public enum PyWait {
 
     /// On the calling thread, once the binding has returned the marker.
     static func finish() -> PyRef? {
-        guard let pending = current.withLock({ current -> Pending? in
-            defer { current = nil }
-            return current
-        }) else {
+        let caller = Int(bitPattern: PyThreadState_Get())
+        guard let pending = waiting.withLock({ $0.removeValue(forKey: caller) }) else {
             PyAPI.raise(.SystemError("a binding waits for nothing"))
             return nil
         }
