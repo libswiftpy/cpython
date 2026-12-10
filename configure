@@ -4160,7 +4160,7 @@ then
 	*-*-cygwin*)
 		ac_sys_system=Cygwin
 		;;
-	*-apple-ios*|*-apple-tvos*|*-apple-xros*)
+	*-apple-ios*|*-apple-tvos*|*-apple-watchos*|*-apple-xros*)
 		ac_sys_system=iOS
 		;;
 	*-*-darwin*)
@@ -4266,6 +4266,8 @@ if test -z "$AR"; then
 		aarch64-apple-xros*)           AR=arm64-apple-xros-ar ;;
 		aarch64-apple-tvos*-simulator) AR=arm64-apple-tvos-simulator-ar ;;
 		aarch64-apple-tvos*)           AR=arm64-apple-tvos-ar ;;
+		aarch64-apple-watchos*-simulator) AR=arm64-apple-watchos-simulator-ar ;;
+		aarch64-apple-watchos*)           AR=arm64-apple-watchos-ar ;;
 		*)
 	esac
 fi
@@ -4278,6 +4280,8 @@ if test -z "$CC"; then
 		aarch64-apple-xros*)           CC=arm64-apple-xros-clang ;;
 		aarch64-apple-tvos*-simulator) CC=arm64-apple-tvos-simulator-clang ;;
 		aarch64-apple-tvos*)           CC=arm64-apple-tvos-clang ;;
+		aarch64-apple-watchos*-simulator) CC=arm64-apple-watchos-simulator-clang ;;
+		aarch64-apple-watchos*)           CC=arm64-apple-watchos-clang ;;
 		*)
 	esac
 fi
@@ -4290,6 +4294,8 @@ if test -z "$CPP"; then
 		aarch64-apple-xros*)           CPP=arm64-apple-xros-cpp ;;
 		aarch64-apple-tvos*-simulator) CPP=arm64-apple-tvos-simulator-cpp ;;
 		aarch64-apple-tvos*)           CPP=arm64-apple-tvos-cpp ;;
+		aarch64-apple-watchos*-simulator) CPP=arm64-apple-watchos-simulator-cpp ;;
+		aarch64-apple-watchos*)           CPP=arm64-apple-watchos-cpp ;;
 		*)
 	esac
 fi
@@ -4302,6 +4308,8 @@ if test -z "$CXX"; then
 		aarch64-apple-xros*)           CXX=arm64-apple-xros-clang++ ;;
 		aarch64-apple-tvos*-simulator) CXX=arm64-apple-tvos-simulator-clang++ ;;
 		aarch64-apple-tvos*)           CXX=arm64-apple-tvos-clang++ ;;
+		aarch64-apple-watchos*-simulator) CXX=arm64-apple-watchos-simulator-clang++ ;;
+		aarch64-apple-watchos*)           CXX=arm64-apple-watchos-clang++ ;;
 		*)
 	esac
 fi
@@ -4661,7 +4669,7 @@ if test "$cross_compiling" = yes; then
 	*-*-cygwin*)
 		_host_ident=
 		;;
-	*-apple-ios*|*-apple-tvos*|*-apple-xros*)
+	*-apple-ios*|*-apple-tvos*|*-apple-watchos*|*-apple-xros*)
 		_host_os=`echo $host | cut -d '-' -f3`
 		_host_device=`echo $host | cut -d '-' -f4`
 		_host_device=${_host_device:=os}
@@ -4671,6 +4679,7 @@ if test "$cross_compiling" = yes; then
 printf %s "checking iOS deployment target... " >&6; }
 		case "$_host_os" in
 			tvos*|xros*) IPHONEOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c5-) ;;
+			watchos*) IPHONEOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c8-) ;;
 			*)     IPHONEOS_DEPLOYMENT_TARGET=$(echo ${_host_os} | cut -c4-) ;;
 		esac
 		IPHONEOS_DEPLOYMENT_TARGET=${IPHONEOS_DEPLOYMENT_TARGET:=13.0}
@@ -4887,7 +4896,7 @@ case $host in #(
     as_fn_append CFLAGS " -mios-version-min=${IPHONEOS_DEPLOYMENT_TARGET}"
     as_fn_append LDFLAGS " -mios-version-min=${IPHONEOS_DEPLOYMENT_TARGET}"
    ;; #(
-    *-apple-tvos*|*-apple-xros*) :
+    *-apple-tvos*|*-apple-watchos*|*-apple-xros*) :
      ;; #(
   *) :
      ;;

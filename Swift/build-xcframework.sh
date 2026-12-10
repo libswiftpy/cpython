@@ -4,18 +4,18 @@
 # Run it for a new CPython or a change to its core (Include, Objects, Parser,
 # Python, or a module linked into libpython), not for Lib or Modules/_swiftpy.
 #
-#   ./Swift/build-xcframework.sh           # builds all seven SDKs first
+#   ./Swift/build-xcframework.sh           # builds all nine SDKs first
 #   ./Swift/build-xcframework.sh --pack    # packs what is staged already
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 OUT="$ROOT/Swift/.cpython-dist-xcframework"
 HEADERS="$ROOT/Swift/Headers/python"
-SDKS=(macosx iphoneos iphonesimulator xros xrsimulator appletvos appletvsimulator)
+SDKS=(macosx iphoneos iphonesimulator xros xrsimulator appletvos appletvsimulator watchos watchsimulator)
 
 if [ "${1:-}" != "--pack" ]; then
     "$ROOT/Swift/build.sh"
-    for platform in ios visionos tvos; do
+    for platform in ios visionos tvos watchos; do
         "$ROOT/Swift/build-$platform.sh" simulator
         "$ROOT/Swift/build-$platform.sh" device
     done
@@ -46,7 +46,11 @@ cat > "$HEADERS/pyconfig.h" <<'HEADER'
 /* Made by Swift/build-xcframework.sh: the configuration of the SDK being built for. */
 #include <TargetConditionals.h>
 
-#if TARGET_OS_TV && TARGET_OS_SIMULATOR
+#if TARGET_OS_WATCH && TARGET_OS_SIMULATOR
+#include "pyconfig-watchsimulator.h"
+#elif TARGET_OS_WATCH
+#include "pyconfig-watchos.h"
+#elif TARGET_OS_TV && TARGET_OS_SIMULATOR
 #include "pyconfig-appletvsimulator.h"
 #elif TARGET_OS_TV
 #include "pyconfig-appletvos.h"

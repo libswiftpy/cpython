@@ -1,7 +1,11 @@
 /* Made by Swift/build-xcframework.sh: the configuration of the SDK being built for. */
 #include <TargetConditionals.h>
 
-#if TARGET_OS_TV && TARGET_OS_SIMULATOR
+#if TARGET_OS_WATCH && TARGET_OS_SIMULATOR
+#include "pyconfig-watchsimulator.h"
+#elif TARGET_OS_WATCH
+#include "pyconfig-watchos.h"
+#elif TARGET_OS_TV && TARGET_OS_SIMULATOR
 #include "pyconfig-appletvsimulator.h"
 #elif TARGET_OS_TV
 #include "pyconfig-appletvos.h"

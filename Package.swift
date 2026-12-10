@@ -19,8 +19,9 @@ let moduleSettings: [CSetting] = [
 
 let package = Package(
     name: "cpython",
-    // 15.4 / 18.4 / 2.4 are what isolated `deinit` needs.
-    platforms: [.macOS("15.4"), .iOS("18.4"), .visionOS("2.4"), .tvOS("18.4")],
+    // 15.4 / 18.4 / 2.4 are what isolated `deinit` needs; watchOS 27 is the
+    // first that builds for arm64 alone, without arm64_32.
+    platforms: [.macOS("15.4"), .iOS("18.4"), .visionOS("2.4"), .tvOS("18.4"), .watchOS("27.0")],
     products: [
         .library(name: "Python", targets: ["Python"]),
         // What a package of Python modules builds on, such as mlx or Pillow.
@@ -32,8 +33,8 @@ let package = Package(
         // libpython for each SDK, made by Swift/build-xcframework.sh.
         .binaryTarget(
             name: "PythonCore",
-            url: "https://github.com/libswiftpy/cpython/releases/download/3.15.2-swiftpy.4/PythonCore.xcframework.zip",
-            checksum: "67f514126bc41d5b417898c4589ecaac915227858e7965bbad8a74805dddcc19"
+            url: "https://github.com/libswiftpy/cpython/releases/download/3.15.2-swiftpy.5/PythonCore.xcframework.zip",
+            checksum: "925623b4e0bf64541755be44d9266a9ba8af6740bc39a374b82967d6f0be1684"
         ),
 
         // The C API itself, imported through a module map.
