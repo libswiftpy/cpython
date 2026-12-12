@@ -1,5 +1,5 @@
 // One C function per binding slot. Written with the preprocessor: a book digit
-// (0 or 1) and three hex digits give SWIFTPY_THUNK_COUNT thunks, named and
+// (0 to 3) and three hex digits give SWIFTPY_THUNK_COUNT thunks, named and
 // numbered by the digits.
 #include "Python.h"
 #include "Cthunks.h"
@@ -27,7 +27,7 @@
     SWIFTPY_THUNK_PAGE(W, 8) SWIFTPY_THUNK_PAGE(W, 9) SWIFTPY_THUNK_PAGE(W, a) SWIFTPY_THUNK_PAGE(W, b) \
     SWIFTPY_THUNK_PAGE(W, c) SWIFTPY_THUNK_PAGE(W, d) SWIFTPY_THUNK_PAGE(W, e) SWIFTPY_THUNK_PAGE(W, f)
 
-SWIFTPY_THUNK_BOOK(0) SWIFTPY_THUNK_BOOK(1)
+SWIFTPY_THUNK_BOOK(0) SWIFTPY_THUNK_BOOK(1) SWIFTPY_THUNK_BOOK(2) SWIFTPY_THUNK_BOOK(3)
 
 #define SWIFTPY_THUNK_NAME(W, X, Y, Z) swiftpy_thunk_##W##X##Y##Z,
 
@@ -50,7 +50,7 @@ SWIFTPY_THUNK_BOOK(0) SWIFTPY_THUNK_BOOK(1)
     SWIFTPY_THUNK_NAME_PAGE(W, c) SWIFTPY_THUNK_NAME_PAGE(W, d) SWIFTPY_THUNK_NAME_PAGE(W, e) SWIFTPY_THUNK_NAME_PAGE(W, f)
 
 static PyCFunction swiftpy_thunks[SWIFTPY_THUNK_COUNT] = {
-    SWIFTPY_THUNK_NAME_BOOK(0) SWIFTPY_THUNK_NAME_BOOK(1)
+    SWIFTPY_THUNK_NAME_BOOK(0) SWIFTPY_THUNK_NAME_BOOK(1) SWIFTPY_THUNK_NAME_BOOK(2) SWIFTPY_THUNK_NAME_BOOK(3)
 };
 
 void *swiftpy_thunk(int slot) {
