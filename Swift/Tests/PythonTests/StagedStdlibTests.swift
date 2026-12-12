@@ -13,7 +13,7 @@ import Testing
         graphlib colorsys hashlib hmac secrets uuid argparse threading queue urllib.parse html
         html.parser tomllib zoneinfo zipfile sqlite3 xml.etree.ElementTree xml.dom.minidom unittest logging
         concurrent.futures array cmath unicodedata pyexpat binascii http.client http.server http.cookiejar
-        http.cookies email email.parser email.policy email.mime.multipart quopri socketserver stringprep urllib.request'''.split()
+        http.cookies email email.parser email.policy email.mime.multipart quopri socketserver stringprep urllib.request platform'''.split()
         failed = []
         for n in names:
             try: importlib.import_module(n)

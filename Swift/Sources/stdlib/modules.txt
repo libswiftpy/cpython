@@ -81,3 +81,8 @@ asyncio socket selectors subprocess
 # stringprep is for the idna codec, which socket's gethostbyaddr and
 # non-ASCII host names go through.
 http email quopri socketserver stringprep
+
+# platform, 47 KB: on iOS, tvOS, watchOS and visionOS (sys.platform "ios")
+# it asks _ios_support for the device, which SwiftPy binds in place of
+# CPython's ctypes one. uuid imports it there too.
+platform
