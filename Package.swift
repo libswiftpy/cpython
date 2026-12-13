@@ -1,5 +1,10 @@
 // swift-tools-version: 6.4
 import PackageDescription
+import Foundation
+
+// An extension module loaded into a CPython of the same version takes the
+// interpreter from it: no PythonCore, its symbols looked up at load.
+let isExtension = ProcessInfo.processInfo.environment["SWIFTPY_PYTHON_EXTENSION"] != nil
 
 // What libpython itself needs, from the `Libs.private` line of
 // Misc/python-embed.pc; Swift/build.sh prints the flags configure decided on,
@@ -12,7 +17,9 @@ let systemLibraries: [LinkerSetting] = [
 // A stdlib C module compiles the way CPython compiles a builtin: against both
 // the public headers and Include/internal. Relative to Modules.
 let moduleSettings: [CSetting] = [
-    .define("Py_BUILD_CORE_BUILTIN"),
+    // An extension's modules compile as a shared stdlib module does, through
+    // exported functions: the thread-state variables are private to libpython.
+    .define(isExtension ? "Py_BUILD_CORE_MODULE" : "Py_BUILD_CORE_BUILTIN"),
     .headerSearchPath("../Swift/Headers/python"),
     .headerSearchPath("../Swift/Headers/python/internal"),
 ]
@@ -45,7 +52,7 @@ let package = Package(
         // lets `Python` depend on the modules it needs to start.
         .target(
             name: "PythonModules",
-            dependencies: ["CPython", "PythonCore"],
+            dependencies: isExtension ? ["CPython"] : ["CPython", "PythonCore"],
             path: "Swift/Sources/PythonModules",
             linkerSettings: systemLibraries
         ),

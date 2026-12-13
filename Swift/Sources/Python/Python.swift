@@ -145,6 +145,20 @@ public enum PyRuntime {
         GIL.shareWithRunLoop()
     }
 
+    /// Joins the interpreter that loaded this code as an extension module, in
+    /// place of ``initialize(modules:)``: the C modules and `sys.path` are its own.
+    /// Call it on the main thread, holding the GIL, before the run loop starts.
+    public static func attach() throws(PythonError) {
+        guard isInitialized else { throw .RuntimeError("no running Python to attach to") }
+        guard !isAttached else { return }
+        isAttached = true
+        _ = try helper("_compile_cell")
+        try run("import sys; sys.setswitchinterval(\(GIL.switchInterval))")
+        GIL.shareWithRunLoop()
+    }
+
+    public private(set) static var isAttached = false
+
     /// Adds a directory to `sys.path`.
     public nonisolated static func addSearchPath(_ path: String) throws(PythonError) {
         try run("import sys; sys.path.append(\(pythonLiteral(path)))")
