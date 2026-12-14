@@ -57,9 +57,10 @@ zipfile compression urllib html tomllib xml sqlite3
 # targets; hmac and secrets build on it.
 hashlib hmac secrets uuid
 
-# scripts and tests, 280 KB, unittest 170 of it: argparse for CLI-style code;
-# unittest needs signal and drops mock (120 KB). doctest would need pdb.
-argparse signal unittest
+# scripts and tests, 320 KB, unittest 170 of it: argparse for CLI-style code;
+# unittest needs signal and drops mock (120 KB). doctest would need pdb. bdb
+# backs the editor's breakpoints.
+argparse signal unittest bdb
 -unittest/mock.py -unittest/__main__.py
 
 # threads, 260 KB, logging 80 and concurrent 100 of it: nothing runs in
