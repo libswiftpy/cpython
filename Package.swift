@@ -1,5 +1,11 @@
 // swift-tools-version: 6.4
 import PackageDescription
+import Foundation
+
+// An extension module loaded into a CPython of the same version takes the
+// interpreter and its stdlib from it: no PythonCore, its symbols looked up at load.
+// TODO(tech-debt): python-extension-env
+let isExtension = ProcessInfo.processInfo.environment["SWIFTPY_PYTHON_EXTENSION"] != nil
 
 // What libpython itself needs, from the `Libs.private` line of
 // Misc/python-embed.pc; Swift/build.sh prints the flags configure decided on,
@@ -12,7 +18,9 @@ let systemLibraries: [LinkerSetting] = [
 // A stdlib C module compiles the way CPython compiles a builtin: against both
 // the public headers and Include/internal. Relative to Modules.
 let moduleSettings: [CSetting] = [
-    .define("Py_BUILD_CORE_BUILTIN"),
+    // An extension's modules compile as a shared stdlib module does, through
+    // exported functions: the thread-state variables are private to libpython.
+    .define(isExtension ? "Py_BUILD_CORE_MODULE" : "Py_BUILD_CORE_BUILTIN"),
     .headerSearchPath("../Swift/Headers/python"),
     .headerSearchPath("../Swift/Headers/python/internal"),
 ]
@@ -45,7 +53,7 @@ let package = Package(
         // lets `Python` depend on the modules it needs to start.
         .target(
             name: "PythonModules",
-            dependencies: ["CPython", "PythonCore"],
+            dependencies: isExtension ? ["CPython"] : ["CPython", "PythonCore"],
             path: "Swift/Sources/PythonModules",
             linkerSettings: systemLibraries
         ),
@@ -89,14 +97,18 @@ let package = Package(
             cSettings: moduleSettings
         ),
 
-        // A thin Swift face on top of it.
+        // A thin Swift face on top of it. An extension has the stdlib of the
+        // Python that loads it.
         .target(
             name: "Python",
-            dependencies: ["CPython", "Cthunks", "PythonModules", "encodings", "_apple_support", "stdlib", "zlibmodule", "math", "_random", "_sha2", "_lsprof",
-                           "_struct", "binascii", "_csv", "array", "cmathmodule", "_md5", "_sha1", "_sha3", "_blake2", "_sqlite3", "unicodedata", "pyexpat",
-                           "select", "_socket", .target(name: "_posixsubprocess", condition: .when(platforms: [.macOS])),
-                           .target(name: "_scproxy", condition: .when(platforms: [.macOS]))],
-            path: "Swift/Sources/Python"
+            dependencies: isExtension ? ["CPython", "Cthunks", "PythonModules"] : [
+                "CPython", "Cthunks", "PythonModules", "encodings", "_apple_support", "stdlib", "zlibmodule", "math", "_random", "_sha2", "_lsprof",
+                "_struct", "binascii", "_csv", "array", "cmathmodule", "_md5", "_sha1", "_sha3", "_blake2", "_sqlite3", "unicodedata", "pyexpat",
+                "select", "_socket", .target(name: "_posixsubprocess", condition: .when(platforms: [.macOS])),
+                .target(name: "_scproxy", condition: .when(platforms: [.macOS])),
+            ],
+            path: "Swift/Sources/Python",
+            swiftSettings: isExtension ? [.define("SWIFTPY_PYTHON_EXTENSION")] : []
         ),
 
         // zlib: C only, so the compiled half and the Swift declaration are

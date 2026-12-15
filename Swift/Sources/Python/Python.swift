@@ -1,5 +1,6 @@
 import CPython
 import PythonModules
+#if !SWIFTPY_PYTHON_EXTENSION
 internal import _apple_support
 internal import encodings
 internal import stdlib
@@ -26,6 +27,7 @@ internal import _socket
 internal import _posixsubprocess
 internal import _scproxy
 #endif
+#endif
 
 /// PythonModules' module type, for `initialize(modules:)`, without re-exporting the rest of it.
 public typealias PythonModule = PythonModules.PythonModule
@@ -45,6 +47,9 @@ public enum PyRuntime {
     /// The stdlib always linked in: what the interpreter imports while starting,
     /// plus the C modules behind the pure-Python stdlib the package ships.
     public static var essentialModules: [PythonModule] {
+        #if SWIFTPY_PYTHON_EXTENSION
+        return []
+        #else
         var modules: [PythonModule] = [
             .encodings, .appleSupport, .stdlib, .zlib, .math, .random, .sha2, .lsprof,
             .struct, .binascii, .csv, .array, .cmath, .md5, .sha1, .sha3, .blake2,
@@ -54,6 +59,7 @@ public enum PyRuntime {
         modules += [.posixSubprocess, .scproxy]
         #endif
         return modules
+        #endif
     }
 
     /// Modules from other packages, to set before the interpreter starts.
@@ -141,6 +147,27 @@ public enum PyRuntime {
 
         // How long a waking main waits for a running cell to hand the GIL
         // over; the default 5 ms is a frame.
+        try run("import sys; sys.setswitchinterval(\(GIL.switchInterval))")
+        GIL.shareWithRunLoop()
+    }
+
+    /// Joins the interpreter that loaded this code as an extension module, in
+    /// place of ``initialize(modules:)``: the C modules and `sys.path` are its own.
+    /// Call it on the main thread, holding the GIL. The process stays the
+    /// Python's own until ``shareWithRunLoop()``.
+    public static func attach() throws(PythonError) {
+        guard isInitialized else { throw .RuntimeError("no running Python to attach to") }
+        guard !isAttached else { return }
+        _ = try helper("_compile_cell")
+        isAttached = true
+    }
+
+    /// Whether ``attach()`` joined a Python that was running already.
+    public private(set) static var isAttached = false
+
+    /// For a host that runs the main run loop on an attached Python: main
+    /// shares the GIL with ``PythonActor`` from now on, as after ``initialize(modules:)``.
+    public static func shareWithRunLoop() throws(PythonError) {
         try run("import sys; sys.setswitchinterval(\(GIL.switchInterval))")
         GIL.shareWithRunLoop()
     }
