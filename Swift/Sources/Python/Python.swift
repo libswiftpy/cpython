@@ -210,10 +210,12 @@ public enum PyRuntime {
         return String(cString: utf8)
     }
 
-    /// Shuts the interpreter down.
+    /// Shuts the interpreter down; ``initialize(modules:)`` can start it again.
     @discardableResult
     public static func finalize() -> Bool {
         guard isInitialized else { return true }
+        GIL.stopSharing()
+        dropHelpers()
         return Py_FinalizeEx() == 0
     }
 

@@ -56,8 +56,14 @@ extension PyRuntime {
     }
 
     /// The `_swiftpy` module, holding what is easier to write in Python than
-    /// through the C API. Built on first use and kept for the process lifetime.
+    /// through the C API. Built on first use and kept until a finalize.
     private nonisolated(unsafe) static var helpers: PyRef?
+
+    /// Before a finalize: the next interpreter builds its own.
+    nonisolated static func dropHelpers() {
+        Py_DecRef(helpers)
+        helpers = nil
+    }
 
     /// Returns a new reference to one of the helpers.
     nonisolated static func helper(_ name: String) throws(PythonError) -> PyRef {

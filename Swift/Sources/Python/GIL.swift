@@ -31,6 +31,19 @@ enum GIL {
         ) { _, _ in parkMain() }
         CFRunLoopAddObserver(CFRunLoopGetMain(), take, .commonModes)
         CFRunLoopAddObserver(CFRunLoopGetMain(), give, .commonModes)
+        observers = [take, give].compactMap(\.self)
+    }
+
+    private nonisolated(unsafe) static var observers: [CFRunLoopObserver] = []
+
+    /// Unhooks the main run loop before a finalize, with main holding the GIL.
+    @MainActor
+    static func stopSharing() {
+        resumeMain()
+        for observer in observers {
+            CFRunLoopObserverInvalidate(observer)
+        }
+        observers = []
     }
 
     private static func parkMain() {
