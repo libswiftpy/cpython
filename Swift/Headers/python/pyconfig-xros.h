@@ -124,7 +124,7 @@
 #define HAVE_BUILTIN_ATOMIC 1
 
 /* Define to 1 if you have the <bzlib.h> header file. */
-/* #undef HAVE_BZLIB_H */
+#define HAVE_BZLIB_H 1
 
 /* Define to 1 if you have the 'chflags' function. */
 #define HAVE_CHFLAGS 1
@@ -879,7 +879,7 @@
 /* #undef HAVE_NCURSES */
 
 /* Define if you have the 'ncursesw' library */
-#define HAVE_NCURSESW 1
+/* #undef HAVE_NCURSESW */
 
 /* Define to 1 if you have the <ncursesw/curses.h> header file. */
 /* #undef HAVE_NCURSESW_CURSES_H */
@@ -1708,7 +1708,7 @@
 #define HAVE_ZLIB_COPY 1
 
 /* Define to 1 if you have the <zlib.h> header file. */
-/* #undef HAVE_ZLIB_H */
+#define HAVE_ZLIB_H 1
 
 /* Define to 1 if you have the <zstd.h> header file. */
 /* #undef HAVE_ZSTD_H */
@@ -2103,6 +2103,10 @@
 
 /* Define if you have the 'strerror_r' function. */
 #define _Py_HAVE_STRERROR_R 1
+
+/* Define if pthread_getattr_np under-reports the main thread's stack size
+   (musl behaviour). */
+/* #undef _Py_HAVE_UNRELIABLE_PTHREAD_GETATTR_NP */
 
 /* Thread stack size set by the linker (in bytes). */
 /* #undef _Py_LINKER_THREAD_STACK_SIZE */

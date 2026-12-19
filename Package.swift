@@ -41,8 +41,8 @@ let package = Package(
         // libpython for each SDK, made by Swift/build-xcframework.sh.
         .binaryTarget(
             name: "PythonCore",
-            url: "https://github.com/libswiftpy/cpython/releases/download/3.15.2-swiftpy.5/PythonCore.xcframework.zip",
-            checksum: "925623b4e0bf64541755be44d9266a9ba8af6740bc39a374b82967d6f0be1684"
+            url: "https://github.com/libswiftpy/cpython/releases/download/3.15.3-swiftpy.1/PythonCore.xcframework.zip",
+            checksum: "3a72d1a9890742f1b64ba106391cd704597c58fbb930fa645c7bac98bd69529f"
         ),
 
         // The C API itself, imported through a module map.
