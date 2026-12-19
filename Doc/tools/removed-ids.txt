@@ -4,7 +4,10 @@
 c-api/allocation.html: deprecated-aliases
 c-api/file.html: deprecated-api
 
+# Removed sections
+faq/library.html: none-of-my-threads-seem-to-run-why
 library/asyncio-task.html: terminating-a-task-group
+library/dis.html: opcode-GET_YIELD_FROM_ITER
 
 tutorial/modules.html: packages-in-multiple-directories
 
@@ -53,3 +56,8 @@ reference/expressions.html: generator.throw
 # Wrong exception names in 'concurrent.interpreters' docs (gh-136563)
 library/concurrent.interpreters.html: concurrent.interpreters.QueueEmptyError
 library/concurrent.interpreters.html: concurrent.interpreters.QueueFullError
+
+# Classic Mac OS attributes that 'os.stat_result' does not have
+library/os.html: os.stat_result.st_creator
+library/os.html: os.stat_result.st_rsize
+library/os.html: os.stat_result.st_type

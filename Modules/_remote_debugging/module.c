@@ -34,12 +34,13 @@ static PyStructSequence_Field TaskInfo_fields[] = {
     {"task_name", "Task name"},
     {"coroutine_stack", "Coroutine call stack"},
     {"awaited_by", "Tasks awaiting this task"},
+    {"is_future", "Whether this node is a plain Future rather than a Task"},
     {NULL}
 };
 
 PyStructSequence_Desc TaskInfo_desc = {
     "_remote_debugging.TaskInfo",
-    "Information about an asyncio task",
+    "Information about an asyncio task or future",
     TaskInfo_fields,
     4
 };
@@ -384,12 +385,6 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
         return -1;
     }
 
-    self->runtime_start_address = _Py_RemoteDebug_GetPyRuntimeAddress(&self->handle);
-    if (self->runtime_start_address == 0) {
-        set_exception_cause(self, PyExc_RuntimeError, "Failed to get Python runtime address");
-        return -1;
-    }
-
     if (_Py_RemoteDebug_ReadDebugOffsets(&self->handle,
                                          &self->runtime_start_address,
                                          &self->debug_offsets) < 0)
@@ -404,20 +399,8 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
         return -1;
     }
 
-    // Try to read async debug offsets, but don't fail if they're not available
-    self->async_debug_offsets_available = 1;
-    int async_debug_result = read_async_debug(self);
-    if (async_debug_result == PY_REMOTE_DEBUG_INVALID_ASYNC_DEBUG_OFFSETS) {
-        return -1;
-    }
-    if (async_debug_result < 0) {
-        if (_Py_RemoteDebug_HasPermissionError()) {
-            return -1;
-        }
-        PyErr_Clear();
-        memset(&self->async_debug_offsets, 0, sizeof(self->async_debug_offsets));
-        self->async_debug_offsets_available = 0;
-    }
+    self->async_debug_offsets_available = 0;
+    memset(&self->async_debug_offsets, 0, sizeof(self->async_debug_offsets));
 
     if (populate_initial_state_data(all_threads, self, self->runtime_start_address,
                     &self->interpreter_addr ,&self->tstate_addr) < 0)
@@ -456,15 +439,6 @@ _remote_debugging_RemoteUnwinder___init___impl(RemoteUnwinderObject *self,
     }
 #endif
 
-#if defined(__APPLE__)
-    self->thread_id_offset = 0;
-    self->thread_id_offset_initialized = 0;
-#endif
-
-#ifdef MS_WINDOWS
-    self->win_process_buffer = NULL;
-    self->win_process_buffer_size = 0;
-#endif
 #ifdef __linux__
     self->thread_tids = NULL;
     self->thread_tids_capacity = 0;
@@ -822,6 +796,9 @@ _remote_debugging_RemoteUnwinder_get_stack_trace_impl(RemoteUnwinderObject *self
                         goto exit;
                     }
                     // Thread was skipped due to mode filtering, continue to next thread
+                    if (self->tstate_addr || self->only_active_thread) {
+                        break;
+                    }
                     continue;
                 }
                 // This was an actual error
@@ -914,14 +891,17 @@ Returns:
 
     - thread_id (int): Identifier of the thread, or 0 for tasks in the
       interpreter's fallback task list.
-    - awaited_by (list[TaskInfo]): Tasks registered with this thread.
+    - awaited_by (list[TaskInfo]): Tasks registered with this thread and
+      intermediate futures in their awaited_by chains.
 
 Each TaskInfo contains:
     - task_id (int): Identifier of the task.
-    - task_name (str): Name of the task.
+    - task_name (str): Name of the task, or a generated name for
+      a future.
     - coroutine_stack (list[CoroInfo]): Stack of coroutine frames.
     - awaited_by (list[CoroInfo]): Coroutine information for tasks or futures
       awaiting this task.
+    - is_future (bool, named-only): True for a plain Future.
 
 Each CoroInfo contains:
     - call_stack (list[FrameInfo]): Call stack frames for the coroutine.
@@ -952,7 +932,7 @@ Example output:
 
 static PyObject *
 _remote_debugging_RemoteUnwinder_get_all_awaited_by_impl(RemoteUnwinderObject *self)
-/*[clinic end generated code: output=6a49cd345e8aec53 input=79e556b3973d21a8]*/
+/*[clinic end generated code: output=6a49cd345e8aec53 input=17fcd3d7bb835624]*/
 {
     if (ensure_async_debug_offsets(self) < 0) {
         return NULL;
@@ -1013,13 +993,16 @@ running task, tasks waiting for those tasks, etc.).
 Returns a list of per-thread results, where each thread result
 contains:
 - Thread ID
-- List of task information for the running task and all its waiters
+- List of task or Future information for the running task and all
+  its waiters
 
 Each task info contains:
 - Task ID (memory address)
-- Task name
+- Task name, or a generated name for a Future
 - Call stack frames: List of (func_name, filename, lineno)
-- List of tasks waiting for this task (recursive structure)
+- List of tasks or Futures waiting for this node
+  (recursive structure)
+- is_future (bool, named-only): True for a plain Future
 
 Raises:
     RuntimeError: If AsyncioDebug section is not available in the
@@ -1047,7 +1030,7 @@ running tasks):
 
 static PyObject *
 _remote_debugging_RemoteUnwinder_get_async_stack_trace_impl(RemoteUnwinderObject *self)
-/*[clinic end generated code: output=6433d52b55e87bbe input=bc802e4221c99399]*/
+/*[clinic end generated code: output=6433d52b55e87bbe input=cd96a679dec506af]*/
 {
     if (ensure_async_debug_offsets(self) < 0) {
         return NULL;
@@ -1321,11 +1304,6 @@ RemoteUnwinder_dealloc(PyObject *op)
     if (self->code_object_cache) {
         _Py_hashtable_destroy(self->code_object_cache);
     }
-#ifdef MS_WINDOWS
-    if (self->win_process_buffer != NULL) {
-        PyMem_Free(self->win_process_buffer);
-    }
-#endif
 
 #ifdef Py_GIL_DISABLED
     if (self->tlbc_cache) {
@@ -1379,11 +1357,6 @@ init_runtime_offsets(RuntimeOffsets *offsets, int pid, int debug)
     if (_Py_RemoteDebug_InitProcHandle(&offsets->handle, pid) < 0) {
         set_exception_cause(offsets, PyExc_RuntimeError, "Failed to initialize process handle");
         return -1;
-    }
-    offsets->runtime_start_address = _Py_RemoteDebug_GetPyRuntimeAddress(&offsets->handle);
-    if (offsets->runtime_start_address == 0) {
-        set_exception_cause(offsets, PyExc_RuntimeError, "Failed to get Python runtime address");
-        goto error;
     }
     if (_Py_RemoteDebug_ReadDebugOffsets(&offsets->handle,
                                          &offsets->runtime_start_address,

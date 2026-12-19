@@ -308,9 +308,25 @@ _Py_COMP_DIAG_IGNORE_DEPR_DECLS
 static const _PyRuntimeState initial = _PyRuntimeState_INIT(_PyRuntime, "");
 _Py_COMP_DIAG_POP
 
+/* Remote profilers access interpreter and thread states without synchronizing
+   with their lifetime.  Until the runtime is finalized, keep deleted states in
+   per-type free lists, so that a stale access only reaches a state of the same
+   type. */
+typedef struct state_header {
+    struct state_header *next;  // Next entry in the free list
+    void *mem;                  // Block to free at finalization
+} state_header;
+
+static struct {
+    PyMutex mutex;
+    state_header *tstates;
+    state_header *interpreters;
+} state_freelists;
+
 #define LOCKS_INIT(runtime) \
     { \
         &(runtime)->interpreters.mutex, \
+        &state_freelists.mutex, \
         &(runtime)->xi.data_lookup.registry.mutex, \
         &(runtime)->unicode_state.ids.mutex, \
         &(runtime)->imports.extensions.mutex, \
@@ -389,6 +405,19 @@ _PyRuntimeState_Fini(_PyRuntimeState *runtime)
     assert(runtime->object_state.interpreter_leaks == 0);
 #endif
     gilstate_clear();
+
+    state_header **lists[] = {&state_freelists.tstates, &state_freelists.interpreters};
+    for (size_t i = 0; i < Py_ARRAY_LENGTH(lists); i++) {
+        PyMutex_LockFlags(&state_freelists.mutex, _Py_LOCK_DONT_DETACH);
+        state_header *entry = *lists[i];
+        *lists[i] = NULL;
+        PyMutex_Unlock(&state_freelists.mutex);
+        while (entry != NULL) {
+            state_header *next = entry->next;
+            PyMem_RawFree(entry->mem);
+            entry = next;
+        }
+    }
 }
 
 #ifdef HAVE_FORK
@@ -446,22 +475,48 @@ _PyInterpreterState_Enable(_PyRuntimeState *runtime)
     return _PyStatus_OK();
 }
 
-static PyInterpreterState *
-alloc_interpreter(void)
+static void *
+alloc_state(state_header **freelist, size_t size, size_t alignment)
 {
-    // Aligned allocation for PyInterpreterState.
-    // the first word of the memory block is used to store
-    // the original pointer to be used later to free the memory.
-    size_t alignment = _Alignof(PyInterpreterState);
-    size_t allocsize = sizeof(PyInterpreterState) + sizeof(void *) + alignment - 1;
+    PyMutex_LockFlags(&state_freelists.mutex, _Py_LOCK_DONT_DETACH);
+    state_header *entry = *freelist;
+    if (entry != NULL) {
+        *freelist = entry->next;
+    }
+    PyMutex_Unlock(&state_freelists.mutex);
+    if (entry != NULL) {
+        return entry + 1;
+    }
+
+    size_t allocsize = size + sizeof(state_header) + alignment - 1;
     void *mem = PyMem_RawCalloc(1, allocsize);
     if (mem == NULL) {
         return NULL;
     }
-    void *ptr = _Py_ALIGN_UP((char *)mem + sizeof(void *), alignment);
-    ((void **)ptr)[-1] = mem;
+    void *ptr = _Py_ALIGN_UP((char *)mem + sizeof(state_header), alignment);
+    ((state_header *)ptr - 1)->mem = mem;
     assert(_Py_IS_ALIGNED(ptr, alignment));
     return ptr;
+}
+
+static void
+recycle_state(state_header **freelist, void *state, size_t size)
+{
+    memset(state, 0, size);
+    state_header *entry = (state_header *)state - 1;
+
+    PyMutex_LockFlags(&state_freelists.mutex, _Py_LOCK_DONT_DETACH);
+    entry->next = *freelist;
+    // Keep the list consistent for a child forked by another thread.
+    _Py_atomic_store_ptr_release(freelist, entry);
+    PyMutex_Unlock(&state_freelists.mutex);
+}
+
+static PyInterpreterState *
+alloc_interpreter(void)
+{
+    return alloc_state(&state_freelists.interpreters, sizeof(PyInterpreterState),
+                       _Alignof(PyInterpreterState));
 }
 
 static void
@@ -492,7 +547,13 @@ free_interpreter(PyInterpreterState *interp)
             interp->obmalloc = NULL;
         }
         assert(_Py_IS_ALIGNED(interp, _Alignof(PyInterpreterState)));
-        PyMem_RawFree(((void **)interp)[-1]);
+        // A daemon thread may still own the embedded initial thread state.
+        if (interp->_initialized
+            && _Py_atomic_load_ptr(&interp->threads.preallocated) == NULL)
+        {
+            return;
+        }
+        recycle_state(&state_freelists.interpreters, interp, sizeof(*interp));
     }
 }
 
@@ -1488,7 +1549,8 @@ alloc_threadstate(PyInterpreterState *interp)
 
     // Fall back to the allocator.
     if (tstate == NULL) {
-        tstate = PyMem_RawCalloc(1, sizeof(_PyThreadStateImpl));
+        tstate = alloc_state(&state_freelists.tstates, sizeof(*tstate),
+                             _Alignof(_PyThreadStateImpl));
         if (tstate == NULL) {
             return NULL;
         }
@@ -1515,7 +1577,7 @@ free_threadstate(_PyThreadStateImpl *tstate)
         _Py_atomic_store_ptr(&interp->threads.preallocated, tstate);
     }
     else {
-        PyMem_RawFree(tstate);
+        recycle_state(&state_freelists.tstates, tstate, sizeof(*tstate));
     }
 }
 
@@ -2366,10 +2428,56 @@ detach_thread(PyThreadState *tstate, int detached_state)
     _PyEval_ReleaseLock(tstate->interp, tstate, 0);
 }
 
+#ifdef Py_GIL_DISABLED
+static void
+stop_after_detach(PyThreadState *tstate)
+{
+    _PyRuntimeState *runtime = &_PyRuntime;
+    PyInterpreterState *interp = tstate->interp;
+
+    HEAD_LOCK(runtime);
+    struct _stoptheworld_state *stw = NULL;
+    if (runtime->stoptheworld.requested) {
+        stw = &runtime->stoptheworld;
+    }
+    else if (interp->stoptheworld.requested) {
+        stw = &interp->stoptheworld;
+    }
+    if (stw != NULL && stw->requester != tstate) {
+        int expected = _Py_THREAD_DETACHED;
+        if (!_Py_atomic_compare_exchange_int(&tstate->state, &expected,
+                                             _Py_THREAD_SUSPENDED)) {
+            // BRC may have suspended this thread without counting it for STW.
+            // Leave the stop bit set so it sees the request when it reattaches.
+            HEAD_UNLOCK(runtime);
+            return;
+        }
+        decrement_stoptheworld_countdown(stw);
+    }
+    // The request was handled or the bit was stale. Requests set the bit
+    // while holding HEAD_LOCK, so clearing it here cannot lose one.
+    _Py_unset_eval_breaker_bit(tstate, _PY_EVAL_PLEASE_STOP_BIT);
+#if defined(Py_REMOTE_DEBUG) && defined(Py_SUPPORTS_REMOTE_DEBUG)
+    if (tstate->remote_debugger_support.debugger_pending_call) {
+        // A remote debugger also sets the bit, to get the thread to call
+        // _Py_HandlePending().
+        _Py_set_eval_breaker_bit(tstate, _PY_EVAL_PLEASE_STOP_BIT);
+    }
+#endif
+    HEAD_UNLOCK(runtime);
+}
+#endif
+
 void
 _PyThreadState_Detach(PyThreadState *tstate)
 {
     detach_thread(tstate, _Py_THREAD_DETACHED);
+#ifdef Py_GIL_DISABLED
+    uintptr_t breaker = _Py_atomic_load_uintptr(&tstate->eval_breaker);
+    if ((breaker & _PY_EVAL_PLEASE_STOP_BIT) != 0) {
+        stop_after_detach(tstate);
+    }
+#endif
 }
 
 void
@@ -2481,6 +2589,32 @@ interp_for_stop_the_world(struct _stoptheworld_state *stw)
             i != NULL; i = ((stw->is_global) ? i->next : NULL))
 
 
+static bool
+park_or_ask_to_stop(struct _stoptheworld_state *stw, PyThreadState *t)
+{
+    if (t == stw->requester) {
+        return false;
+    }
+    int state = _Py_THREAD_DETACHED;
+    if (_Py_atomic_compare_exchange_int(&t->state, &state,
+                                        _Py_THREAD_SUSPENDED)) {
+        return true;
+    }
+    if (state != _Py_THREAD_ATTACHED && state != _Py_THREAD_DETACHED_WAITING) {
+        return false;
+    }
+
+    // Let a DETACHED_WAITING thread attach before stopping it, so repeated
+    // pauses cannot starve its attach attempt.
+    _Py_set_eval_breaker_bit(t, _PY_EVAL_PLEASE_STOP_BIT);
+
+    // The thread may have detached before the bit was set and missed it.
+    // Try to park it once more; a later _PyThreadState_Detach() sees the bit.
+    state = _Py_THREAD_DETACHED;
+    return _Py_atomic_compare_exchange_int(&t->state, &state,
+                                           _Py_THREAD_SUSPENDED);
+}
+
 // Try to transition threads atomically from the "detached" state to the
 // "gc stopped" state. Returns true if all threads are in the "gc stopped"
 static bool
@@ -2489,18 +2623,8 @@ park_detached_threads(struct _stoptheworld_state *stw)
     int num_parked = 0;
     _Py_FOR_EACH_STW_INTERP(stw, i) {
         _Py_FOR_EACH_TSTATE_UNLOCKED(i, t) {
-            int state = _Py_atomic_load_int_relaxed(&t->state);
-            // DETACHED_WAITING threads remain counted until they attach and
-            // stop, so repeated pauses cannot prevent them from attaching.
-            if (state == _Py_THREAD_DETACHED) {
-                // Atomically transition to "suspended" if in "detached" state.
-                if (_Py_atomic_compare_exchange_int(
-                                &t->state, &state, _Py_THREAD_SUSPENDED)) {
-                    num_parked++;
-                }
-            }
-            else if (state == _Py_THREAD_ATTACHED && t != stw->requester) {
-                _Py_set_eval_breaker_bit(t, _PY_EVAL_PLEASE_STOP_BIT);
+            if (park_or_ask_to_stop(stw, t)) {
+                num_parked++;
             }
         }
     }
