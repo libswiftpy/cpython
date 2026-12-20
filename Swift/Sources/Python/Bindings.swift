@@ -10,7 +10,7 @@ import Foundation
 /// taken to main: the same hop ``PyAPI/return(_:)`` would make, one level up.
 enum Bindings {
     /// Written on main while types are set up, read under the GIL.
-    private nonisolated(unsafe) static var registered: [PyAPI.CFunction] = []
+    fileprivate nonisolated(unsafe) static var registered: [PyAPI.CFunction] = []
 
     /// The C entry point for `function`.
     static func entryPoint(for function: @escaping PyAPI.CFunction) -> PyCFunction {
@@ -40,6 +40,11 @@ enum Bindings {
         Py_DecRef(result)
         return PyWait.finish()
     }
+}
+
+public extension PyRuntime {
+    /// Thunk slots taken so far, of `SWIFTPY_THUNK_COUNT`. They are never freed.
+    static var bindingCount: Int { Bindings.registered.count }
 }
 
 // Public, or a release link strips what only the C side refers to.
